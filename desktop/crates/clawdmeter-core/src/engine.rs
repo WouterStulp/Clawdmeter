@@ -613,18 +613,28 @@ impl Engine {
         let reason = self.poll_due(now)?;
         let accounts: Vec<PathBuf> =
             self.settings.config_dirs.iter().filter(|d| self.account_due(d, now).0 <= now).cloned().collect();
-        let plans = accounts
+        let plans: Vec<ProbePlan> = accounts
             .iter()
             .map(|d| match self.source(d, now) {
-                Source::Probe => ProbePlan::Probe {
-                    usage_fallback: self.accounts.get(d).is_none_or(|a| a.backoff.remaining(now).is_none()),
-                },
+                Source::Probe => {
+                    let account = self.accounts.get(d);
+                    let usage_fallback = account.is_none_or(|a| a.backoff.remaining(now).is_none());
+                    ProbePlan::Probe {
+                        usage_fallback,
+                        refresh_fable: usage_fallback && account.is_some_and(|state| state.fable_due(now)),
+                    }
+                }
                 Source::Usage => ProbePlan::Usage,
                 Source::NotStarted(r) => ProbePlan::Known(r),
             })
             .collect();
-        for d in &accounts {
-            self.accounts.entry(d.clone()).or_default().last_attempt_at = Some(now);
+        for (dir, plan) in accounts.iter().zip(&plans) {
+            let account = self.accounts.entry(dir.clone()).or_default();
+            account.last_attempt_at = Some(now);
+            // Asked or not (no token, a miss), Fable waits its next turn.
+            if matches!(plan, ProbePlan::Probe { refresh_fable: true, .. }) {
+                account.fable_checked_at = Some(now);
+            }
         }
         self.in_flight = accounts.clone();
         Some(PollPlan { reason, accounts, plans })
@@ -1558,11 +1568,11 @@ mod tests {
                                                                    // Known window: the probe, on the working cadence after a prompt.
         let mine = |ts| HookEvent { account: Some(a.clone()), ..ev(ts, "UserPromptSubmit") };
         e.on_hook_event(&mine(T0 + 200), T0 + 200);
-        assert_eq!(plans(&mut e, T0 + 200), vec![ProbePlan::Probe { usage_fallback: true }]);
+        assert_eq!(plans(&mut e, T0 + 200), vec![ProbePlan::Probe { usage_fallback: true, refresh_fable: false }]);
         // A probe miss with /usage backing off: the probe still runs, alone.
         e.on_poll_results(T0 + 200, vec![(a.clone(), no_lines())]);
         e.on_hook_event(&mine(T0 + 400), T0 + 400);
-        assert_eq!(plans(&mut e, T0 + 400), vec![ProbePlan::Probe { usage_fallback: false }]);
+        assert_eq!(plans(&mut e, T0 + 400), vec![ProbePlan::Probe { usage_fallback: false, refresh_fable: false }]);
         e.on_poll_results(T0 + 400, vec![(a.clone(), Ok(reading(20)))]);
         // Inside the margin before the reset: /usage, which can't start one.
         assert_eq!(plans(&mut e, T0 + 3400), vec![ProbePlan::Usage]);
@@ -1584,7 +1594,51 @@ mod tests {
         e.on_poll_results(T0 + 4320, vec![(a.clone(), Ok(usage_reading(0)))]);
         // The user's own prompt starts a window: the probe, at once.
         e.on_hook_event(&mine(T0 + 4500), T0 + 4500);
-        assert_eq!(plans(&mut e, T0 + 4500), vec![ProbePlan::Probe { usage_fallback: true }]);
+        assert_eq!(plans(&mut e, T0 + 4500), vec![ProbePlan::Probe { usage_fallback: true, refresh_fable: false }]);
+    }
+
+    // While the probe answers without Fable's window (Haiku answers rarely
+    // carry it), the endpoint is asked for it once Fable's reading is
+    // FABLE_REFRESH_SECS old, and the ask itself restarts that wait, so a
+    // missing token or a miss doesn't ask again on every probe.
+    #[test]
+    fn a_stale_fable_asks_the_endpoint_every_ten_minutes() {
+        let mut e = Engine::new(settings(""));
+        e.set_hooks_installed(true);
+        let a = PathBuf::from("/h/.claude");
+        let with_fable = |session_pct| UsageReading {
+            models: vec![("Fable".into(), Window { pct: 3, resets_at: None })],
+            ..reading(session_pct)
+        };
+        let probed = |answer| probe::Polled {
+            result: Ok(answer),
+            idle: false,
+            probe: probe::ProbeRun::Answered,
+            idle_miss: None,
+        };
+        let mine = |timestamp| HookEvent { account: Some(a.clone()), ..ev(timestamp, "UserPromptSubmit") };
+        let probe = |refresh_fable| vec![ProbePlan::Probe { usage_fallback: true, refresh_fable }];
+        assert_eq!(plans(&mut e, T0), vec![ProbePlan::Usage]);
+        e.on_poll_results(T0, vec![(a.clone(), Ok(with_fable(15)))]);
+        e.on_hook_event(&mine(T0 + 200), T0 + 200);
+        assert_eq!(plans(&mut e, T0 + 200), probe(false), "read at T0");
+        e.on_poll_results(T0 + 200, vec![(a.clone(), probed(reading(20)))]);
+        e.on_hook_event(&mine(T0 + 700), T0 + 700);
+        assert_eq!(plans(&mut e, T0 + 700), probe(true), "a carried Fable reading doesn't count");
+        e.on_poll_results(T0 + 700, vec![(a.clone(), probed(reading(22)))]);
+        e.on_hook_event(&mine(T0 + 900), T0 + 900);
+        assert_eq!(plans(&mut e, T0 + 900), probe(false), "asked at T0 + 700");
+        e.on_poll_results(T0 + 900, vec![(a.clone(), probed(reading(23)))]);
+        e.on_hook_event(&mine(T0 + 1400), T0 + 1400);
+        assert_eq!(plans(&mut e, T0 + 1400), probe(true));
+        e.on_poll_results(T0 + 1400, vec![(a.clone(), probed(reading(24)))]);
+        // An account without a Fable window never asks.
+        let mut e = Engine::new(settings(""));
+        e.set_hooks_installed(true);
+        assert_eq!(plans(&mut e, T0), vec![ProbePlan::Usage]);
+        e.on_poll_results(T0, vec![(a.clone(), Ok(reading(15)))]);
+        e.on_hook_event(&mine(T0 + 1400), T0 + 1400);
+        assert_eq!(plans(&mut e, T0 + 1400), probe(false));
     }
 
     // A probe answering (or missing) during a 429 block leaves it in place:

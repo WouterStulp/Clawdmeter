@@ -17,7 +17,9 @@
 //! `anthropic-ratelimit-unified-7d_oi-*` headers), which it calls the "Fable
 //! limit"; it's read as Fable's weekly window when an answer carries it. A
 //! Haiku answer usually doesn't, so a probe reading keeps the last known
-//! model-scoped windows ([`carry_models`]).
+//! model-scoped windows ([`carry_models`]), and once Fable's reading is
+//! [`crate::usage::FABLE_REFRESH_SECS`] old an answer without it asks the
+//! usage endpoint too ([`Plan::Probe`]).
 //!
 //! The probe ([`probe_command`]) sends one short Haiku message with no
 //! tools, hooks, MCP servers, memory or saved session, from a fixed working
@@ -234,6 +236,9 @@ pub enum Plan {
     Probe {
         /// Fall back to the idle source when the probe misses.
         usage_fallback: bool,
+        /// Fable's reading is due ([`AccountState::fable_due`]): an answer
+        /// without Fable's window asks the usage endpoint too.
+        refresh_fable: bool,
     },
     /// The idle source: the usage endpoint ([`crate::oauth`]), or
     /// `claude -p /usage` when no token is readable.
@@ -321,17 +326,35 @@ impl From<Result<UsageReading, UsageError>> for Polled {
     }
 }
 
-/// A probe answer without five_hour, and the usage endpoint's answer after
-/// it (`None`: no token to ask it with). The endpoint's reading replaces the
-/// probe's; when it can't give one, the probe's stands and the miss rides
-/// along.
-fn after_week_only_probe(probe: UsageReading, endpoint: Option<Result<UsageReading, UsageError>>) -> Polled {
+/// A probe answer the usage endpoint was asked after (no five_hour, or no
+/// Fable window when one was due), and the endpoint's answer (`None`: no
+/// token to ask it with). The endpoint's reading replaces the probe's; when
+/// it can't give one, the probe's stands and the miss rides along.
+fn after_endpoint(probe: UsageReading, endpoint: Option<Result<UsageReading, UsageError>>) -> Polled {
     let (result, idle, idle_miss) = match endpoint {
         Some(Ok(r)) => (Ok(r), true, None),
         Some(Err(e)) => (Ok(probe), false, Some(e)),
         None => (Ok(probe), false, None),
     };
     Polled { result, idle, probe: ProbeRun::Answered, idle_miss }
+}
+
+/// Ask the usage endpoint after a probe answer that lacks `what`.
+fn ask_endpoint_after_probe(
+    probe: UsageReading,
+    config_dir: &Path,
+    home: &Path,
+    now: DateTime<Utc>,
+    what: &str,
+) -> Polled {
+    log::info!("{}: probe answer has no {what}; asking the usage endpoint", config_dir.display());
+    let endpoint = crate::oauth::poll_endpoint(config_dir, home, now);
+    match &endpoint {
+        Some(Ok(_)) => {}
+        Some(Err(e)) => log::info!("{}: usage endpoint missed ({e}); keeping the probe's answer", config_dir.display()),
+        None => log::info!("{}: no token for the usage endpoint; keeping the probe's answer", config_dir.display()),
+    }
+    after_endpoint(probe, endpoint)
 }
 
 /// Read one account by `plan`. `cwd` is where the probe runs; without a
@@ -352,7 +375,7 @@ pub fn poll(
         // since the plan (the daemon looks every few seconds) still gets no
         // probe, which would create it. The idle source answers instead,
         // unless the account is backing off: then nothing is asked.
-        (Plan::Probe { usage_fallback }, Some(_)) if cli_may_run(config_dir, home).is_err() => {
+        (Plan::Probe { usage_fallback, .. }, Some(_)) if cli_may_run(config_dir, home).is_err() => {
             if *usage_fallback {
                 poll_idle(claude, config_dir, home, now).into()
             } else {
@@ -360,36 +383,31 @@ pub fn poll(
                 probe(Err(UsageError::Spawn(gone)), ProbeRun::NotRun)
             }
         }
-        (Plan::Probe { usage_fallback }, Some(c)) => match run_probe(c, config_dir, home, cwd, usage::CLI_TIMEOUT) {
-            // No five_hour: the window just ended, or the account has no
-            // 5-hour limit any more. Only the usage endpoint can tell, so ask
-            // it when it may be asked; `/usage` drops the session line either
-            // way, so it isn't asked. While the endpoint is backing off, has
-            // no token to be asked with, or misses, the answer is kept as it
-            // is (not started), which stops the probe until the next prompt;
-            // the miss still backs the account off.
-            Ok(r) if r.session.is_none() && *usage_fallback => {
-                log::info!("{}: probe answer has no 5-hour window; asking the usage endpoint", config_dir.display());
-                let endpoint = crate::oauth::poll_endpoint(config_dir, home, now);
-                match &endpoint {
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => {
-                        log::info!("{}: usage endpoint missed ({e}); keeping the probe's answer", config_dir.display());
-                    }
-                    None => log::info!(
-                        "{}: no token for the usage endpoint; keeping the probe's answer",
-                        config_dir.display()
-                    ),
+        (Plan::Probe { usage_fallback, refresh_fable }, Some(c)) => {
+            match run_probe(c, config_dir, home, cwd, usage::CLI_TIMEOUT) {
+                // No five_hour: the window just ended, or the account has no
+                // 5-hour limit any more. Only the usage endpoint can tell, so ask
+                // it when it may be asked; `/usage` drops the session line either
+                // way, so it isn't asked. While the endpoint is backing off, has
+                // no token to be asked with, or misses, the answer is kept as it
+                // is (not started), which stops the probe until the next prompt;
+                // the miss still backs the account off.
+                Ok(r) if r.session.is_none() && *usage_fallback => {
+                    ask_endpoint_after_probe(r, config_dir, home, now, "5-hour window")
                 }
-                after_week_only_probe(r, endpoint)
+                // Fable's window is due and the answer has none: Haiku answers
+                // rarely carry it, and only the endpoint lists it every time.
+                Ok(reading) if *refresh_fable && reading.fable().is_none() => {
+                    ask_endpoint_after_probe(reading, config_dir, home, now, "Fable window")
+                }
+                Ok(r) => probe(Ok(r), ProbeRun::Answered),
+                Err(e) if e.is_auth() || !usage_fallback => probe(Err(e), ProbeRun::Missed),
+                Err(e) => {
+                    log::info!("{}: probe missed ({e}); asking the usage endpoint", config_dir.display());
+                    Polled { probe: ProbeRun::Missed, ..poll_idle(claude, config_dir, home, now).into() }
+                }
             }
-            Ok(r) => probe(Ok(r), ProbeRun::Answered),
-            Err(e) if e.is_auth() || !usage_fallback => probe(Err(e), ProbeRun::Missed),
-            Err(e) => {
-                log::info!("{}: probe missed ({e}); asking the usage endpoint", config_dir.display());
-                Polled { probe: ProbeRun::Missed, ..poll_idle(claude, config_dir, home, now).into() }
-            }
-        },
+        }
     }
 }
 
@@ -421,7 +439,8 @@ mod tests {
         assert!(poll_idle(Some(&fake), &cfg, &dir, now).is_ok());
         let missing = dir.join("never-signed-in");
         assert!(matches!(poll_idle(Some(&fake), &missing, &dir, now), Err(UsageError::NotLoggedIn(_))));
-        let probed = poll(Some(&fake), &missing, &dir, &dir, &Plan::Probe { usage_fallback: true }, now);
+        let probed =
+            poll(Some(&fake), &missing, &dir, &dir, &Plan::Probe { usage_fallback: true, refresh_fable: false }, now);
         assert!(probed.idle && matches!(probed.result, Err(UsageError::NotLoggedIn(_))), "{probed:?}");
         assert!(!missing.exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -464,15 +483,15 @@ mod tests {
             (r.session.clone(), r.week.as_ref().map(|w| w.pct)) == (None, Some(48))
         };
         // No token.
-        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: true }, now);
+        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: true, refresh_fable: false }, now);
         assert!(!p.idle && p.probe == ProbeRun::Answered && p.idle_miss.is_none() && week_only(&p), "{p:?}");
         // Backing off: the endpoint isn't asked.
-        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: false }, now);
+        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: false, refresh_fable: false }, now);
         assert!(!p.idle && p.probe == ProbeRun::Answered && p.idle_miss.is_none() && week_only(&p), "{p:?}");
         // An expired token: the probe's answer stands, the expiry rides along.
         std::fs::write(cfg.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":1000}}"#)
             .unwrap();
-        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: true }, now);
+        let p = poll(Some(&fake), &cfg, &dir, &dir, &Plan::Probe { usage_fallback: true, refresh_fable: false }, now);
         assert!(!p.idle && p.idle_miss == Some(UsageError::TokenExpired) && week_only(&p), "{p:?}");
         assert!(!ran_usage.exists(), "claude -p /usage never ran");
         let pro =
@@ -487,6 +506,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // A probe answer without Fable's window asks the endpoint only when the
+    // plan says Fable is due; one that carries it asks nothing. An expired
+    // token shows the ask without reaching the network: it rides along as
+    // the miss, and the probe's reading stands.
+    #[cfg(unix)]
+    #[test]
+    fn a_due_fable_asks_the_endpoint() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cm-probe-fable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = dir.join("cfg");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":1000}}"#)
+            .unwrap();
+        let stream = dir.join("stream.jsonl");
+        let fake = dir.join("claude");
+        std::fs::write(&fake, format!("#!/bin/sh\ncat '{}'\n", stream.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let windows = |extra: &str| {
+            format!(
+                "{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"unifiedWindows\":{{\"five_hour\":{{\"utilization\":0.3,\"resetsAt\":1791945600}},\"seven_day\":{{\"utilization\":0.2,\"resetsAt\":1792360800}}{extra}}}}}}}\n"
+            )
+        };
+        let now = Utc::now();
+        let plan = |refresh_fable| Plan::Probe { usage_fallback: true, refresh_fable };
+        std::fs::write(&stream, windows("")).unwrap();
+        let polled = poll(Some(&fake), &cfg, &dir, &dir, &plan(true), now);
+        assert!(!polled.idle && polled.idle_miss == Some(UsageError::TokenExpired), "{polled:?}");
+        assert_eq!(
+            polled.result.as_ref().unwrap().session.as_ref().map(|w| w.pct),
+            Some(30),
+            "the probe's reading stands"
+        );
+        let polled = poll(Some(&fake), &cfg, &dir, &dir, &plan(false), now);
+        assert!(polled.idle_miss.is_none(), "not due: not asked");
+        std::fs::write(
+            &stream,
+            windows(",\"seven_day_overage_included\":{\"utilization\":0.06,\"resetsAt\":1792360800}"),
+        )
+        .unwrap();
+        let polled = poll(Some(&fake), &cfg, &dir, &dir, &plan(true), now);
+        assert!(polled.idle_miss.is_none(), "the answer carried Fable: not asked");
+        assert_eq!(polled.result.unwrap().fable().map(|w| w.pct), Some(6));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // What the endpoint said after a probe answer without five_hour.
     #[test]
     fn the_endpoint_decides_after_a_week_only_probe() {
@@ -495,7 +560,7 @@ mod tests {
             || UsageReading { session_limit: SessionLimit::Applies, ..reading(Some((30, Some(T0))), Some((40, None))) };
         // It answered: its reading, as the idle source's.
         let ultra = UsageReading { session_limit: SessionLimit::Absent, ..reading(None, Some((48, None))) };
-        let p = after_week_only_probe(probe.clone(), Some(Ok(ultra)));
+        let p = after_endpoint(probe.clone(), Some(Ok(ultra)));
         assert!(p.idle && p.probe == ProbeRun::Answered && p.idle_miss.is_none(), "{p:?}");
         let mut st = state(pro(), T0 - 600);
         st.record_polled(T0 + 60, p);
@@ -507,13 +572,13 @@ mod tests {
         st.first_activity = Some(T0 + 30);
         st.probe_misses = PROBE_MISS_LIMIT - 1;
         let endpoint = UsageReading { session_limit: SessionLimit::Applies, ..reading(None, Some((48, None))) };
-        st.record_polled(T0 + 60, after_week_only_probe(probe.clone(), Some(Ok(endpoint))));
+        st.record_polled(T0 + 60, after_endpoint(probe.clone(), Some(Ok(endpoint))));
         assert_eq!((st.first_activity, st.probe_misses), (Some(T0 + 30), 0));
         // A transient miss, and a refused token, back the account off on the
         // ladder and are reported; the probe's reading stands.
         for e in [UsageError::Offline("down".into()), UsageError::TokenRejected] {
             let mut st = state(pro(), T0 - 600);
-            st.record_polled(T0 + 60, after_week_only_probe(probe.clone(), Some(Err(e.clone()))));
+            st.record_polled(T0 + 60, after_endpoint(probe.clone(), Some(Err(e.clone()))));
             assert_eq!(st.backoff.until(), Some(T0 + 660), "{e}");
             assert_eq!((st.misses, st.last_error.clone()), (0, Some(e)));
             assert_eq!(st.last.as_ref().unwrap().session, None);

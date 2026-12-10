@@ -303,8 +303,8 @@ is too full). The device draws it in the chosen theme's own purple
 (**Fable** under **Custom +**); the Overview and the tray, like their other
 meters, use the Dark or Light theme's, whichever matches your computer's
 light or dark appearance. While you work through a 5-hour window the quick
-usage check rarely reports Fable, so the Fable bar can lag until the next
-full usage reading, near the end of that window at the latest. With no
+usage check rarely reports Fable, so the app asks the full usage reading
+for it every 10 minutes: the Fable bar can lag that long. With no
 Fable reading yet there's no Fable bar. The e-paper board shows only the
 "Fable 40%" label.
 

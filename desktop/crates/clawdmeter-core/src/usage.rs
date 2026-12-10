@@ -981,6 +981,11 @@ pub fn rate_limit_from_debug_text(text: &str, now: DateTime<Utc>) -> Option<i64>
     (left > 0).then_some(left)
 }
 
+/// How old Fable's reading may get while the probe answers without it
+/// before the usage endpoint is asked for it ([`AccountState::fable_due`]).
+/// The endpoint rate-limits per token, so it isn't asked on every probe.
+pub const FABLE_REFRESH_SECS: i64 = 10 * 60;
+
 /// Consecutive misses after which an account's numbers count as stale.
 pub const STALE_AFTER_MISSES: u32 = 3;
 
@@ -1014,6 +1019,10 @@ pub struct AccountState {
     pub first_activity: Option<i64>,
     /// Consecutive probe misses (see [`crate::probe::PROBE_MISS_LIMIT`]).
     pub probe_misses: u32,
+    /// When Fable's window was last read (an idle-source reading, or a probe
+    /// answer that carried it) or the endpoint last asked for it after a
+    /// probe ([`AccountState::fable_due`]).
+    pub fable_checked_at: Option<i64>,
 }
 
 impl AccountState {
@@ -1023,6 +1032,9 @@ impl AccountState {
     /// off, and its answer doesn't end a pause that's still running. An
     /// endpoint miss next to a probe's reading backs off all the same.
     pub fn record_polled(&mut self, now: i64, polled: crate::probe::Polled) {
+        if polled.result.as_ref().is_ok_and(|reading| reading.fable().is_some()) {
+            self.fable_checked_at = Some(now);
+        }
         match polled.probe {
             crate::probe::ProbeRun::Missed => self.probe_misses = self.probe_misses.saturating_add(1),
             crate::probe::ProbeRun::Answered => self.probe_misses = 0,
@@ -1058,6 +1070,14 @@ impl AccountState {
         }
     }
 
+    /// The account has a Fable window, last read [`FABLE_REFRESH_SECS`] or
+    /// more ago: a probe answer without it (Haiku answers rarely carry it)
+    /// asks the usage endpoint too ([`crate::probe::Plan::Probe`]).
+    pub fn fable_due(&self, now: i64) -> bool {
+        self.last.as_ref().is_some_and(|reading| reading.fable().is_some())
+            && self.fable_checked_at.is_none_or(|checked_at| now - checked_at >= FABLE_REFRESH_SECS)
+    }
+
     /// Start or extend the backoff for an idle-source miss.
     fn back_off(&mut self, now: i64, e: &UsageError) {
         match e {
@@ -1079,6 +1099,8 @@ impl AccountState {
     pub fn record(&mut self, now: i64, result: Result<UsageReading, UsageError>) {
         match result {
             Ok(r) => {
+                // The idle sources list every scoped window the account has.
+                self.fable_checked_at = Some(now);
                 self.store(now, r);
                 self.backoff.on_success();
             }

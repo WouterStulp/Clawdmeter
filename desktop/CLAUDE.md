@@ -323,8 +323,12 @@ Per account (`probe.rs`, `oauth.rs`):
   Fable, the `/usage` line `Current week (Fable)`, or the probe's
   `seven_day_overage_included` window (Claude Code's "Fable limit"; Haiku
   answers rarely carry it). A probe reading without it keeps the last one
-  (`probe::carry_models`, rolled over like `not_started`'s weeks); nothing
-  asks the endpoint for it.
+  (`probe::carry_models`, rolled over like `not_started`'s weeks). Once
+  Fable's reading is 10 min old (`usage::FABLE_REFRESH_SECS`,
+  `AccountState::fable_due`) and the account isn't backing off, the plan's
+  `refresh_fable` makes a probe answer without it ask the endpoint in the
+  same poll, as an answer without `five_hour` does; the ask restarts the
+  10 min whatever came back, so no token or a miss doesn't ask every poll.
 - `claude` is found via `claude_path` → `PATH` / install dirs → the newest
   Claude-desktop-bundled build (`<userData>/claude-code/<version>/<hash>/claude`;
   verified on Linux, the macOS/Windows paths come from the desktop app's code
