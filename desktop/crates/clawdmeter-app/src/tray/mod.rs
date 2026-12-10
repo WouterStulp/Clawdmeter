@@ -490,8 +490,10 @@ impl Items {
     ) {
         let state = snap.tray_state();
         let mut label = state.label().to_owned();
-        if snap.link == "no_adapter" {
-            label = "Bluetooth unavailable".into();
+        match snap.link.as_str() {
+            "no_adapter" => label = "Bluetooth unavailable".into(),
+            "pairing_broken" => label = "Pairing broken".into(),
+            _ => {}
         }
         self.status.set_text(format!("Clawdmeter · {label}"));
         let account = snap.account.as_deref().map(|a| crate::tilde(a, &paths.home));

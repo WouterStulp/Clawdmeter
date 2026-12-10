@@ -75,7 +75,9 @@ is faked behind `FlashHardware`.
   to the bonded board named by the cache; address cache (a failed connect
   drops it, except on macOS, where only a stale bond does: the app's Forget
   clears it there), REQ subscription, zombie-write breaker (a zombie link is
-  disconnected before it's dropped), BlueZ trust, macOS stale-bond unpair
+  disconnected before it's dropped; a link dropped before any write got
+  through is refused: `Reconnect::refused` backs off and ignores wakeups,
+  and three in a row show "Pairing broken"), BlueZ trust, macOS stale-bond unpair
   via `blueutil`, bonded fallbacks (macOS: the cached CoreBluetooth
   identifier, a pending connect that completes once the board advertises;
   Windows: PnP / `CLAWDMETER_BLE_ADDRESS`).

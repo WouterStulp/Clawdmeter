@@ -574,6 +574,12 @@ device address to try first.
 - **Cannot write firmware:** check the USB data cable and follow the Flash
   page's serial-port permission instructions.
 - **Cannot reconnect:** check pairing in your OS's Bluetooth settings.
+- **Pairing broken:** the board takes the connection but refuses every
+  write, often after the computer wakes from sleep. The app then retries at
+  most every 15 seconds. Forget Clawdmeter in your Bluetooth settings,
+  clear the board's pairing (hold PWR about 3 seconds and release, or
+  **Clear the board's pairing** on the Device page over USB) and pair it
+  again.
   On the LCD-4, hold the pairing hint on the touchscreen for five seconds
   to clear pairing; its PWR key is a hardware reset.
 - **Usage stops updating:** check Accounts for a login problem or retry

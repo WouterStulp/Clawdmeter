@@ -54,7 +54,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use btleplug::api::{
@@ -318,10 +318,12 @@ pub async fn scan(adapter: &Adapter, time: Duration) -> Vec<Candidate> {
 /// rides out a single transient error without stalling the 120 s budget.
 pub const ZOMBIE_WRITE_FAILURES: u32 = 2;
 
-/// Counts consecutive write failures (the zombie-link breaker).
+/// Counts consecutive write failures (the zombie-link breaker), and whether
+/// any write got through.
 #[derive(Debug, Default)]
 pub struct WriteHealth {
     failures: AtomicU32,
+    delivered: AtomicBool,
 }
 
 impl WriteHealth {
@@ -329,6 +331,7 @@ impl WriteHealth {
     pub fn record(&self, ok: bool) {
         if ok {
             self.failures.store(0, Ordering::Relaxed);
+            self.delivered.store(true, Ordering::Relaxed);
         } else {
             self.failures.fetch_add(1, Ordering::Relaxed);
         }
@@ -337,6 +340,11 @@ impl WriteHealth {
     /// Too many failures in a row: abandon the link.
     pub fn is_zombie(&self) -> bool {
         self.failures.load(Ordering::Relaxed) >= ZOMBIE_WRITE_FAILURES
+    }
+
+    /// At least one write got through.
+    pub fn delivered(&self) -> bool {
+        self.delivered.load(Ordering::Relaxed)
     }
 }
 
@@ -622,6 +630,12 @@ impl DeviceLink {
     /// the connect.
     pub fn is_zombie(&self) -> bool {
         self.health.is_zombie()
+    }
+
+    /// At least one write got through on this link. A link that drops
+    /// without one was refused ([`Reconnect::refused`]).
+    pub fn delivered(&self) -> bool {
+        self.health.delivered()
     }
 
     /// Disconnect (bounded; errors are ignored). On BlueZ this is
@@ -988,6 +1002,16 @@ mod tests {
         assert!(!h.is_zombie(), "a success resets the count");
         h.record(false);
         assert!(h.is_zombie());
+    }
+
+    #[test]
+    fn delivered_after_one_write_got_through() {
+        let health = WriteHealth::default();
+        health.record(false);
+        assert!(!health.delivered());
+        health.record(true);
+        health.record(false);
+        assert!(health.delivered(), "a later failure doesn't undo it");
     }
 
     // The macOS daemon's stale-bond self-heal (unpair_macos).

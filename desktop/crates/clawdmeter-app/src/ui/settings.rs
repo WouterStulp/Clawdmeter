@@ -599,6 +599,11 @@ impl SettingsView {
             Some(s) => match s.link.as_str() {
                 "connected" => (Tone::Ok, "Bluetooth connected".into(), false),
                 "no_adapter" => (Tone::Bad, "Bluetooth unavailable".into(), false),
+                "pairing_broken" => (
+                    Tone::Bad,
+                    "Pairing broken: forget Clawdmeter in Bluetooth settings and pair it again".into(),
+                    false,
+                ),
                 "connecting" => (Tone::Accent, "Connecting…".into(), false),
                 _ => (Tone::Plain, "Searching".into(), true),
             },

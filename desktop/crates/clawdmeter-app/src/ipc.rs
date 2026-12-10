@@ -164,6 +164,7 @@ impl StatusSnapshot {
             LinkState::Searching => ("searching", None, None, None),
             LinkState::Connecting => ("connecting", None, None, None),
             LinkState::Connected { key, name } => ("connected", Some(key.clone()), name.clone(), None),
+            LinkState::PairingBroken => ("pairing_broken", None, None, None),
         };
         let e = &s.engine;
         let reading = e.reading.as_ref();

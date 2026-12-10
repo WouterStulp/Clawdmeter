@@ -215,13 +215,14 @@ pub fn state_tone(state: TrayState) -> Tone {
 /// header reads "Searching" with [`Dots`] rather than [`state_title`]'s
 /// longer headline, which the account drop-down would cut short.
 pub fn searching(s: &StatusSnapshot) -> bool {
-    s.link != "no_adapter" && s.tray_state() == TrayState::Searching
+    !matches!(s.link.as_str(), "no_adapter" | "pairing_broken") && s.tray_state() == TrayState::Searching
 }
 
 /// One headline for the link and data state.
 pub fn state_title(s: &StatusSnapshot) -> &'static str {
     match (s.link.as_str(), s.tray_state()) {
         ("no_adapter", _) => "Bluetooth unavailable",
+        ("pairing_broken", _) => "Pairing broken",
         (_, TrayState::Connected) => "Connected",
         (_, TrayState::Stale) => "Usage out of date",
         (_, TrayState::Searching) => "Looking for Clawdmeter",
@@ -931,6 +932,8 @@ mod tests {
         assert!(searching(&snap("searching", "Searching")));
         assert!(searching(&snap("connecting", "Searching")));
         assert!(!searching(&snap("no_adapter", "Searching")), "Bluetooth unavailable says so");
+        assert!(!searching(&snap("pairing_broken", "Searching")), "a broken pairing says so");
+        assert_eq!(state_title(&snap("pairing_broken", "Searching")), "Pairing broken");
         assert!(!searching(&snap("connected", "Connected")));
         assert!(!searching(&snap("connected", "Stale")));
     }

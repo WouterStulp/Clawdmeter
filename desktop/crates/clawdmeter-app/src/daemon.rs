@@ -69,6 +69,8 @@ pub enum LinkState {
         /// Device name.
         name: Option<String>,
     },
+    /// The device keeps taking the connection but refusing writes.
+    PairingBroken,
 }
 
 /// Everything the tray needs, updated every tick.
@@ -438,10 +440,9 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                 last_link_check = now;
                 if !l.is_connected().await {
                     log::info!("device disconnected, reconnecting...");
-                    drop_link(&mut link).await;
+                    drop_link(&mut link, &mut reconnect, now).await;
                     device_events = None;
                     link_state = LinkState::Searching;
-                    reconnect.retry_in(now, 2);
                 }
             }
         }
@@ -464,14 +465,14 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                     Ok(()) => {
                         engine.mark_written(now, &w);
                         last_write_at = Some(now);
+                        reconnect.delivered();
                     }
                     Err(e) => {
                         log::warn!("write failed: {e}");
                         if !l.is_connected().await {
-                            drop_link(&mut link).await;
+                            drop_link(&mut link, &mut reconnect, now).await;
                             device_events = None;
                             link_state = LinkState::Searching;
-                            reconnect.retry_in(now, 2);
                         }
                     }
                 }
@@ -479,7 +480,11 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         }
 
         let _ = status.send(Status {
-            link: link_state.clone(),
+            link: if reconnect.pairing_broken() && !matches!(link_state, LinkState::NoAdapter(_)) {
+                LinkState::PairingBroken
+            } else {
+                link_state.clone()
+            },
             engine: engine.status(now),
             last_write_at,
             claude: claude.clone(),
@@ -487,12 +492,22 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     }
 }
 
-/// Drop a link that stopped working. BlueZ still reports a zombie
-/// connected, so it is disconnected first (bounded at 5 s), or the next
-/// attempt would find it connected and reuse it.
-async fn drop_link(link: &mut Option<DeviceLink>) {
-    if let Some(l) = link.take().filter(DeviceLink::is_zombie) {
-        l.close().await;
+/// Drop a link that stopped working and schedule the next attempt. BlueZ
+/// still reports a zombie connected, so it is disconnected first (bounded at
+/// 5 s), or the next attempt would find it connected and reuse it.
+async fn drop_link(link: &mut Option<DeviceLink>, reconnect: &mut Reconnect, now: i64) {
+    let Some(dropped) = link.take() else { return };
+    if dropped.delivered() {
+        reconnect.retry_in(now, 2);
+    } else {
+        let wait = reconnect.refused(now);
+        log::warn!("the device took the connection but no data; retrying in {wait}s");
+        if reconnect.pairing_broken() {
+            log::warn!("the pairing looks broken: forget Clawdmeter in Bluetooth settings and pair it again");
+        }
+    }
+    if dropped.is_zombie() {
+        dropped.close().await;
     }
 }
 

@@ -18,7 +18,14 @@
 //!   attempt's own and ignored. So a device that connects but then fails
 //!   (encryption, discovery) still backs off. An attempt whose connect lost
 //!   a race with BlueZ's own reconnect finds the device connected and
-//!   carries on, so it needs no retry.
+//!   carries on, so it needs no retry;
+//! * a link that opens but drops before any write got through is refused:
+//!   the wait grows 1, 2, 4, 8 … s to the cap across such links, and while
+//!   the last link was refused a wakeup brings nothing forward (BlueZ
+//!   reconnects the trusted keyboard link at once, which would otherwise
+//!   start a new link every second). After [`BROKEN_PAIRING_AFTER`] refused
+//!   links in a row the pairing counts as broken until a write gets
+//!   through.
 
 use crate::Sighting;
 
@@ -36,6 +43,9 @@ pub const WOKEN_RETRY: u64 = 1;
 /// sighting still counts as that attempt's own report (s).
 pub const OWN_CONNECT_WINDOW: i64 = 3;
 
+/// Refused links in a row after which the pairing counts as broken.
+pub const BROKEN_PAIRING_AFTER: u32 = 3;
+
 /// Reconnect scheduling state.
 #[derive(Debug, Clone)]
 pub struct Reconnect {
@@ -45,11 +55,13 @@ pub struct Reconnect {
     woken: Option<Sighting>,
     /// Until when a "connected" sighting is a failed attempt's own report.
     own_until: Option<i64>,
+    /// Links in a row that dropped before any write got through.
+    refused_links: u32,
 }
 
 impl Default for Reconnect {
     fn default() -> Self {
-        Reconnect { delay: 1, next_at: 0, woken: None, own_until: None }
+        Reconnect { delay: 1, next_at: 0, woken: None, own_until: None, refused_links: 0 }
     }
 }
 
@@ -102,9 +114,32 @@ impl Reconnect {
         self.next_at = now + after as i64;
     }
 
+    /// A link opened but dropped before any write got through. Returns the
+    /// wait (s) before the next attempt.
+    pub fn refused(&mut self, now: i64) -> u64 {
+        let wait = (1u64 << self.refused_links.min(4)).min(BACKOFF_CAP);
+        self.refused_links += 1;
+        self.woken = None;
+        self.next_at = now + wait as i64;
+        wait
+    }
+
+    /// A write got through: the pairing works.
+    pub fn delivered(&mut self) {
+        self.refused_links = 0;
+    }
+
+    /// [`BROKEN_PAIRING_AFTER`] links in a row were refused.
+    pub fn pairing_broken(&self) -> bool {
+        self.refused_links >= BROKEN_PAIRING_AFTER
+    }
+
     /// The device showed up. `in_flight`: an attempt is running right now.
     /// True when this brought the next attempt forward.
     pub fn wake(&mut self, now: i64, in_flight: bool, sighting: Sighting) -> bool {
+        if self.refused_links > 0 {
+            return false;
+        }
         if sighting == Sighting::Connected && self.own_until.is_some_and(|t| now < t) {
             return false;
         }
@@ -248,6 +283,30 @@ mod tests {
         r.retry_in(50, 2);
         r.wake(10, false, Advertising);
         assert_eq!(r.next_at(), 10);
+    }
+
+    #[test]
+    fn refused_links_back_off_and_mark_the_pairing_broken() {
+        // Each link connects, its first write fails, and BlueZ reconnects
+        // the keyboard link a second later.
+        let mut reconnect = Reconnect::default();
+        let mut now = 100;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            assert!(reconnect.due(now));
+            reconnect.connected();
+            let wait = reconnect.refused(now);
+            assert!(!reconnect.wake(now + 1, false, Connected), "BlueZ's reconnect waits for the backoff");
+            waits.push(wait);
+            now += wait as i64;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 15, 15]);
+        assert!(reconnect.pairing_broken());
+        // A write gets through (the board was paired again): back to normal.
+        reconnect.delivered();
+        assert!(!reconnect.pairing_broken());
+        reconnect.retry_in(now, 2);
+        assert!(reconnect.wake(now, false, Connected));
     }
 
     #[test]
