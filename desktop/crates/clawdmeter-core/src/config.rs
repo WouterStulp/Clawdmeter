@@ -404,7 +404,7 @@ impl Default for QuietHours {
 }
 
 /// One of the device's UI colours: the eleven the payload's `th` carries, in
-/// its order (`firmware/src/theme_palette.h`), then the Fable overlay's,
+/// its order (`firmware/src/theme_palette.h`), then the Fable bar's,
 /// which goes out on its own as `fc` so `th` stays the length older firmware
 /// accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -431,7 +431,7 @@ pub enum ColorToken {
     Clawd,
     /// The screensaver face's eyes.
     Eye,
-    /// The Fable overlay in the weekly bar (`fc`, not part of `th`).
+    /// The Fable bar's fill (`fc`, not part of `th`).
     Fable,
 }
 

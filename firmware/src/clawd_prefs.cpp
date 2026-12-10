@@ -158,7 +158,7 @@ int32_t button_action_get(ButtonSlot slot) {
 
 // Kept apart from the palette, as its own `fc`.
 void fable_color_set(uint32_t rgb) {
-    if (board_caps().mono_panel) return;   // 1-bit: no overlay to colour
+    if (board_caps().mono_panel) return;   // 1-bit: the label keeps the default violet, which prints as ink
     if (!theme_fable_set(rgb)) return;
     Preferences prefs;
     prefs.begin("clawdmeter", false);

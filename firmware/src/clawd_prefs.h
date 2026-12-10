@@ -11,7 +11,7 @@
 //   button actions   `k1` / `k2` / `k3`  what the primary, secondary and PWR
 //                    buttons do (button_action.h)
 //   palette          `th`  the UI colours (theme_palette.h)
-//   Fable colour     `fc`  the Fable overlay in the weekly bar (fable.h)
+//   Fable colour     `fc`  Fable's bar under the weekly one (fable.h)
 #include <stdint.h>
 #include "theme_palette.h"
 #include "display_sleep.h"

@@ -885,8 +885,8 @@ impl Engine {
             }
             [p.k1, p.k2, p.k3] = k.map(Some);
             p.th = Some(th);
-            // The Fable overlay's colour goes with Claude's numbers only; the
-            // device keeps the last one, and the Codex screen draws no strip.
+            // The Fable bar's colour goes with Claude's numbers only; the
+            // device keeps the last one, and the Codex screen draws no Fable bar.
             if p.pv.is_none() {
                 p.fc = Some(th.fable());
             }
@@ -2015,7 +2015,7 @@ mod tests {
             (w.payload.acct.as_deref(), w.payload.pv.as_deref(), w.payload.w, w.payload.rc),
             (Some("week"), Some("codex"), Some(31), Some(2))
         );
-        assert_eq!((w.payload.wf, w.payload.fc), (None, None), "Fable is Claude's: no strip, no colour");
+        assert_eq!((w.payload.wf, w.payload.fc), (None, None), "Fable is Claude's: no Fable bar, no colour");
         assert!(w.payload.th.is_some(), "the palette still goes");
         // Claude's meter moves: back to Claude, and no `pv`; the Fable
         // colour rides with Claude's numbers again.

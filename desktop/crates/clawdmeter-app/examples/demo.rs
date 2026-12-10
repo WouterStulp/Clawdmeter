@@ -22,7 +22,7 @@
 //! date, as `rx` carries at most ten.
 //!
 //! `--fable PCT` gives the account a Fable weekly window at PCT % of its own
-//! limit, drawn inside the Overview's weekly meter (half the bar at 100).
+//! limit, its own meter under the Overview's weekly one.
 //!
 //! `--week PCT` sets the weekly meter (62 % by default).
 //!
@@ -189,6 +189,7 @@ fn fake_status(paths: &Paths, searching: bool, retrying: bool, refresh: Option<S
             session_resets_at: (!idle && !week).then_some(started + 177 * 60),
             week_resets_at: Some(started + (5 * 24 + 11) * 3600 + 30),
             fable_pct: fable,
+            fable_resets_at: fable.map(|_| started + (5 * 24 + 11) * 3600 + 30),
             read_at: Some(now - 15),
             hooks: true,
             last_write_at: Some(now - 5),

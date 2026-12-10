@@ -43,7 +43,7 @@ frames.
 | `--account-menu` | The Overview's account drop-down open (needs two or more accounts, e.g. `--codex week`) |
 | `--status searching` | No board over Bluetooth: the Overview's "Searching" header and the Device page's pill |
 | `--resets N` | How many reset credits the `--codex week` account holds (default 3; past ten, the rest have no date) |
-| `--fable PCT` | A Fable weekly window at PCT % of its limit: the purple strip in the Overview's weekly meter (half the bar at 100) |
+| `--fable PCT` | A Fable weekly window at PCT % of its limit: the Overview's purple Fable meter under Weekly |
 | `--week PCT` | The weekly meter at PCT % (default 62) |
 | `--hooks-preview`, `--shop`, `--advanced` | Hooks file preview, board shop links, advanced settings |
 | `--buttons custom`, `--edit primary\|secondary\|pwr`, `--record` | A held shortcut on the secondary button and a media key on PWR; a button's editor open; it listening for a shortcut |

@@ -20,7 +20,7 @@ pub struct ThemePreset {
 /// Every preset: Dark (the firmware's palette) and Light first. Each lists
 /// background, cards, text, secondary text, accent, low/medium/high usage,
 /// bar track, Clawd and the face's eyes (the `th` order), then the Fable
-/// overlay (`fc`).
+/// bar (`fc`).
 ///
 /// Fable: always the scheme's own colour from the slot its published
 /// palette names purple, the variant the preset's other colours come from,

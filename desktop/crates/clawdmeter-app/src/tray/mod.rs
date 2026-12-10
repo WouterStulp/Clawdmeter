@@ -83,6 +83,8 @@ struct MenuShape {
     session: bool,
     /// The Weekly row: gone on a spend-capped account, which has no week.
     weekly: bool,
+    /// The Fable row: with a Fable window (`StatusSnapshot::shown_fable`).
+    fable: bool,
     /// A Codex account's reset credits ([`resets_row`]), while their count
     /// is known.
     resets: bool,
@@ -101,6 +103,7 @@ impl MenuShape {
         MenuShape {
             session: snap.spend || !snap.no_session_limit,
             weekly: !snap.spend,
+            fable: snap.shown_fable().is_some(),
             resets: snap.shown_resets().is_some(),
             update: offer.is_some(),
             device_accounts: 0,
@@ -400,6 +403,7 @@ struct Items {
     account: MenuItem,
     session: MenuItem,
     weekly: MenuItem,
+    fable: MenuItem,
     resets: MenuItem,
     refresh: MenuItem,
     /// The chime on this computer (`desktop_chime`): the Overview's switch.
@@ -424,6 +428,7 @@ impl Items {
             account: MenuItem::with_id("account", "No usage data yet", true, None),
             session: MenuItem::with_id("session", "Session  –", true, None),
             weekly: MenuItem::with_id("weekly", "Weekly  –", true, None),
+            fable: MenuItem::with_id("fable", "Fable  –", true, None),
             resets: MenuItem::with_id("resets", "Resets  –", true, None),
             refresh: MenuItem::with_id("refresh", "Refresh usage", true, None),
             chime: CheckMenuItem::with_id("chime", "Chime on this computer", true, false, None),
@@ -446,6 +451,9 @@ impl Items {
         }
         if shape.weekly {
             list.push(&it.weekly);
+        }
+        if shape.fable {
+            list.push(&it.fable);
         }
         if shape.resets {
             list.push(&it.resets);
@@ -511,6 +519,9 @@ impl Items {
         });
         let pace = pace(snap.week_pct, snap.week_resets_at, pace::WEEK_WINDOW_SECS);
         self.weekly.set_text(meter_row(weekly, snap.week_pct, true, snap.week_resets_at, pace, now));
+        if let Some(percent) = snap.shown_fable() {
+            self.fable.set_text(meter_row("Fable", Some(percent), true, snap.fable_resets_at, None, now));
+        }
         if let Some(held) = snap.shown_resets() {
             self.resets.set_text(resets_row(held, &snap.resets_expiries, &chrono::Local));
         }
@@ -530,7 +541,7 @@ impl Items {
     fn command(id: &tray_icon::menu::MenuId, update_page: Page) -> Option<Click> {
         let open = |p: Page| Click::App(AppCommand::Open(p.as_str().into()));
         Some(match id.0.as_str() {
-            "status" | "session" | "weekly" | "resets" | "open" => open(Page::Overview),
+            "status" | "session" | "weekly" | "fable" | "resets" | "open" => open(Page::Overview),
             "account" => open(Page::Accounts),
             "settings" => open(Page::Settings),
             "refresh" => Click::App(AppCommand::Refresh),
@@ -857,8 +868,8 @@ impl TrayApp {
             snap.device_firmware = Some("0.0.1".into());
         }
         // Debug builds only: `CLAWDMETER_DEMO_USAGE=1` shows made-up usage
-        // (connected, Session 34 %, Weekly 62 % with Fable at 40 % of its
-        // own limit), the same on every OS,
+        // (connected, Session 34 %, Weekly 62 %, Fable 40 % of its own
+        // limit), the same on every OS,
         // for screenshots and for trying the menu without an account or a
         // board.
         #[cfg(debug_assertions)]
@@ -874,6 +885,7 @@ impl TrayApp {
                 week_pct: Some(62),
                 week_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 fable_pct: Some(40),
+                fable_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 no_session_limit: false,
                 spend: false,
                 codex: false,
@@ -1460,7 +1472,10 @@ mod tests {
         let quiet = Settings::from_config(&Default::default(), &Paths::under(std::path::Path::new("/home/u")), None);
         let shape = MenuShape::of(&StatusSnapshot::default(), None);
         assert!(!shape.update, "no newer release: no firmware item");
-        assert!(shape.session && shape.weekly);
+        assert!(shape.session && shape.weekly && !shape.fable);
+        let fable = StatusSnapshot { fable_pct: Some(40), ..Default::default() };
+        assert!(MenuShape::of(&fable, None).fable, "a Fable row with a Fable window");
+        assert!(!MenuShape::of(&StatusSnapshot { codex: true, ..fable }, None).fable, "never on a Codex account");
 
         let older = StatusSnapshot {
             latest_firmware: Some("2.5.0".into()),

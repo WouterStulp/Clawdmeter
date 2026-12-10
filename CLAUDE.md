@@ -91,9 +91,8 @@ The app writes one complete JSON object per write to RX
 500. Every write is a full update. Fields and UUIDs: `docs/protocol.md`.
 
 - Usage: `s sr w wr wf st acct tp pd rd t tf c ok`. `sr`/`wr` = -1 means not
-  started or unknown. `wf` is Fable's weekly % of its own limit, drawn
-  inside the weekly bar at half its width (`FABLE_WEEKLY_SHARE_PCT` on both
-  sides); absent = unknown, never 0. `acct:"ent"` is a spend-capped
+  started or unknown. `wf` is Fable's weekly % of its own limit, its
+  own bar under the weekly one (`fable.h`); absent = unknown, never 0. `acct:"ent"` is a spend-capped
   account: `s` is spend %, `tp/pd/rd` the billing period. `acct:"week"` has no 5-hour limit (verified
   Ultra, the endpoint's `five_hour: null`): `s`/`sr` stay 0/-1 for older
   firmware, and the device shows `w`/`wr` alone as its main meter.
@@ -102,7 +101,7 @@ The app writes one complete JSON object per write to RX
   keys; the device draws its Codex screen and keeps them out of Clawd's rate
   math), `rc`/`rx` its reset credits held and each held one's expiry date
   (≤ 10; absent = unknown). Fable is Claude's: `wf`/`fc` are never sent
-  with `pv`, and the Codex screen never draws the strip.
+  with `pv`, and the Codex screen never draws the Fable bar.
 - Attention: `b` (alert chime), `m` (ASCII message), `x` (clear).
 - Fast clock: `a` (activity 0–3), `e` + `es` (event `p`/`s`/`b` and its
   sequence), `n` (active sessions). `rp:1` marks the usage numbers as a replay
@@ -118,7 +117,7 @@ The app writes one complete JSON object per write to RX
   `qs`/`qe`, the minutes until the quiet hours next begin and end, which the
   device counts down and never stores, `display_sleep.h`), `th`
   (the palette, 11 hex colours run together, `theme_palette.h`; never any
-  other length, or older firmware drops it) and `fc` (the Fable overlay's
+  other length, or older firmware drops it) and `fc` (the Fable bar's
   colour, 6 hex digits, `fable.h`). The device keeps them in NVS
   (`clawd_prefs.cpp`) so they apply from boot.
 - Device → app: `0x01` on REQ (`…-0004`) when it has no data yet;

@@ -45,7 +45,7 @@ bool theme_palette_set(const uint32_t p[TH_COUNT]);
 
 uint16_t theme_rgb565(uint32_t rgb);
 
-// The Fable overlay's colour (payload `fc`, fable.h): not a `th` token, so
+// The Fable bar's colour (payload `fc`, fable.h): not a `th` token, so
 // the palette keeps the length older firmware accepts. `s` must be exactly
 // six hex digits; anything else returns false and leaves `out` untouched.
 bool theme_parse_rgb(const char* s, uint32_t* out);

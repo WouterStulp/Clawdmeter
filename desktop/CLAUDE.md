@@ -233,7 +233,7 @@ is faked behind `FlashHardware`.
   has been chosen, which is how it knows not to start from the current theme
   again); the chosen palette's
   first eleven colours are sent as `th` and the twelfth, `color_fable` (the
-  Fable overlay; each preset has its scheme's own purple), as `fc`
+  Fable bar; each preset has its scheme's own purple), as `fc`
   (`Settings::colors`; System resolves to
   Dark or Light, Solarized to Solarized Dark or Light, by the OS appearance,
   `platform::AppearanceWatch`: the xdg-desktop-portal `color-scheme` over
@@ -382,7 +382,7 @@ runs or shows (bar the Accounts page's trial note).
 - **Payload**: `Provider::Codex` adds `pv:"codex"`, `rc` and `rx` (each
   held credit's local expiry date, ≤ 10; both absent when unknown), and
   never `wf` or `fc` (Fable is Claude's; `Payload::from_reading_in`,
-  `Engine::next_write`), so no Fable strip on a Codex screen. The
+  `Engine::next_write`), so no Fable bar on a Codex screen. The
   Overview and tray label the main meter "Codex" and draw it neutral; the
   Overview's Resets expire card lists the dates as chips, like the device
   (`ui/overview.rs` `resets_card`, at most two rows), and so does the macOS

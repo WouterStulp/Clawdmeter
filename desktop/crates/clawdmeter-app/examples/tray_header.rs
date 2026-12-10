@@ -75,8 +75,7 @@ fn main() {
             },
         ),
         (
-            // Fable at 40 % of its own limit: a fifth of the bar, short of
-            // the weekly fill, with a straight right end.
+            // Fable at 40 % of its own limit: its own meter under Weekly.
             "fable",
             false,
             StatusSnapshot {
@@ -86,19 +85,20 @@ fn main() {
                 week_pct: Some(62),
                 week_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 fable_pct: Some(40),
+                fable_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 ..base.clone()
             },
         ),
         (
-            // A week spent only on Fable (31 % and 61 %, rounded apart): the
-            // strip is the whole fill.
-            "fable-whole-week",
+            // No 5-hour limit: Weekly and Fable.
+            "fable-weekly-only",
             false,
             StatusSnapshot {
                 no_session_limit: true,
                 week_pct: Some(31),
                 week_resets_at: Some(now + (3 * 24 + 4) * 3600),
                 fable_pct: Some(61),
+                fable_resets_at: Some(now + (3 * 24 + 4) * 3600),
                 ..base.clone()
             },
         ),
@@ -304,6 +304,7 @@ fn main() {
                 week_pct: Some(62),
                 week_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 fable_pct: Some(40),
+                fable_resets_at: Some(now + (5 * 24 + 11) * 3600),
                 read_at: Some(now - 120),
                 ..base.clone()
             },

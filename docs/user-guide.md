@@ -293,22 +293,20 @@ limit goes. For these accounts the reset chime and Clawd's fresh-window jump
 mark the weekly reset. Firmware older than this change keeps showing the
 session as not started; update it from the Flash page.
 
-Accounts with a Fable weekly limit get a purple strip at the left end of
-the **Weekly** bar, on the device, the Overview page and the macOS tray
-menu. The device draws it in the chosen theme's own purple (**Fable** under
-**Custom +**); the Overview and the tray, like their other meters, use the
-Dark or Light theme's, whichever matches your computer's light or dark
-appearance. Fable's limit is half the weekly limit, so the strip grows to the middle of the
-bar as Fable is used: when it reaches the middle, Fable is used up for the
-week, while the rest of the bar still shows the overall weekly usage. Its
-right end is straight; it never runs past the weekly fill, and it fills
-all of it when Fable is all you used (within a point and a half, since the
-two numbers are rounded separately). On the device it waits until the fill
-is wider than its rounded ends. While you work through a 5-hour window the
-quick usage check rarely reports Fable, so the strip can trail the weekly
-fill until the next full usage reading, near the end of that window at the
-latest. With no Fable reading yet there's no strip. The e-paper board
-doesn't draw it.
+Accounts with a Fable weekly limit get a purple **Fable** bar of their own,
+on Fable's own scale (full at Fable's limit). On the Overview page and the
+macOS tray menu it is a third meter under **Weekly**, with its own reset
+time; the Linux and Windows tray menu gets a **Fable** row under **Weekly**. On the device it shares the Weekly card: the Weekly bar keeps the top
+half of its room and the Fable bar takes the bottom half, with "Fable 40%"
+at the right end of the reset line (just "40%", or nothing, where the line
+is too full). The device draws it in the chosen theme's own purple
+(**Fable** under **Custom +**); the Overview and the tray, like their other
+meters, use the Dark or Light theme's, whichever matches your computer's
+light or dark appearance. While you work through a 5-hour window the quick
+usage check rarely reports Fable, so the Fable bar can lag until the next
+full usage reading, near the end of that window at the latest. With no
+Fable reading yet there's no Fable bar. The e-paper board shows only the
+"Fable 40%" label.
 
 **Several accounts.** With more than one account on the Accounts page, the
 device shows one at a time. By default it's the most recent account: the
@@ -477,7 +475,7 @@ seconds and preserves comments and unknown keys when saving.
 | `quiet_from`, `quiet_to` | `23:00`, `07:00` | The quiet hours of `display_sleep = quiet`, 24-hour `HH:MM` in this computer's time; they run past midnight when `quiet_to` is the earlier, and the same time for both means never. Set with the hour and minute fields under **Display sleep** on the Device page. |
 | `menu_bar_usage` | `off` | macOS: `on` shows the higher of the session and weekly percentages beside the menu bar icon (spend, on a spend-capped account), so the limit closest to stopping you. Set with **Show usage in the menu bar** on the Settings page. |
 | `theme` | `system` | The device's colours, Clawd's included: `system` (Dark or Light, following this computer's light or dark mode, and switching when it does; `clawd`, the old default, means the same), `dark` (the board's own palette), `light`, `catppuccin_mocha`, `dracula`, `gruvbox`, `monokai`, `nord`, `one_dark`, `solarized` (Solarized Dark or Light, following the mode like `system`), `solarized_dark`, `solarized_light`, `tokyo_night`, or `custom` for the `color_*` keys below. Set with **Colors** on the Device page. |
-| `color_<name>` | the default palette | The custom theme's colours as `rrggbb` (no `#`, which starts a comment): `color_bg`, `color_panel`, `color_text`, `color_dim`, `color_accent`, `color_green`, `color_amber`, `color_red`, `color_bar_bg`, `color_clawd`, `color_eye`, `color_fable` (the Fable strip in the weekly bar). Used only with `theme = custom` and kept while a preset is chosen. Set with **Custom +** under **Colors** on the Device page (a swatch or a typed hex code). The first time, Custom starts from the theme you're on and writes all twelve keys; from then on it keeps its own colours. A custom theme saved before `color_fable` existed starts it at the Dark theme's violet. |
+| `color_<name>` | the default palette | The custom theme's colours as `rrggbb` (no `#`, which starts a comment): `color_bg`, `color_panel`, `color_text`, `color_dim`, `color_accent`, `color_green`, `color_amber`, `color_red`, `color_bar_bg`, `color_clawd`, `color_eye`, `color_fable` (the Fable bar). Used only with `theme = custom` and kept while a preset is chosen. Set with **Custom +** under **Colors** on the Device page (a swatch or a typed hex code). The first time, Custom starts from the theme you're on and writes all twelve keys; from then on it keeps its own colours. A custom theme saved before `color_fable` existed starts it at the Dark theme's violet. |
 | `codex_dirs` | `~/.codex` when signed in | Comma-separated Codex folders (a trial). Absent: the Codex CLI's folder (`$CODEX_HOME`, else `~/.codex`) when it has an `auth.json`; empty: none. |
 | `device_account` | `auto` | The account the device shows: one of the `config_dirs` or `codex_dirs` folders, or `auto` (the same as no key) for the account whose usage increased most recently. A folder that isn't listed is ignored, and while the chosen account can't be read (not checked yet, its last three checks failed, or a Codex account's sign-in has ended) the device shows the automatic choice. Set with the drop-down at the top of the Overview or the tray's **Show on device** menu; removing the account from the Accounts page clears it. |
 | `poll_interval` | automatic | Override working and no-hooks polling intervals, in seconds. The scheduler enforces at least 120 seconds per account. Quiet and other-account schedules still apply. |

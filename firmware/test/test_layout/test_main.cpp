@@ -7,6 +7,7 @@
 #include <math.h>
 #include <initializer_list>
 #include "../../src/layout.cpp"
+#include "../../src/fable.h"
 
 struct Panel { const char* name; int16_t w, h; bool round; };
 
@@ -174,6 +175,10 @@ static void check_panel(const Panel& p) {
     if (1 + 2 * L.pill_pad_y + ink_h(L.pill_font) > L.bar_y) fail("pill vs bar", card(0));
     if (ink_h(L.pct_font) > L.bar_y) fail("percentage vs bar", card(0));
     if (L.bar_y + L.bar_h > L.reset_y) fail("bar vs reset line", card(0));
+    // Fable's bar shares the bar's room with the week's (ui.cpp show_fable):
+    // both stay thick enough to read.
+    const FableSplit split = fable_split(L.bar_y, L.bar_h);
+    if (split.week_height < 4 || split.fable_height < 4) fail("week vs Fable bar too thin", card(1));
     if (L.reset_y + ink_h(L.reset_font) > inner_h) fail("reset line vs card bottom", card(0));
 
     // Status line: every state word fits, under the cards, on the glass.

@@ -1,6 +1,6 @@
 //! The macOS tray menu's panel: the device's home screen drawn in AppKit
-//! (Clawd, the link, a meter per usage window with the Overview's Fable strip
-//! in the weekly bar, the reset countdowns, and a
+//! (Clawd, the link, a meter per usage window, Fable's included, the reset
+//! countdowns, and a
 //! weekly-only Codex plan's reset credits as the device's Resets card), with
 //! the Overview's reload button in its corner (the menu stays open while it
 //! checks, so the new numbers come in where you're looking) and a footer:
@@ -326,10 +326,6 @@ struct MeterViews {
     label: Retained<NSTextField>,
     track: Retained<NSBox>,
     fill: Retained<NSBox>,
-    /// The Fable strip: a box shaped like the fill (`fable_strip`) inside a
-    /// clipping view as wide as the overlay, as the Overview cuts it.
-    fable: Retained<NSView>,
-    fable_strip: Retained<NSBox>,
     tick: Retained<NSBox>,
     reset: Retained<NSTextField>,
 }
@@ -359,7 +355,7 @@ pub struct MenuHeader {
     age: Retained<NSTextField>,
     reload: Retained<HoverButton>,
     spinner: Retained<NSProgressIndicator>,
-    meters: [MeterViews; 2],
+    meters: [MeterViews; 3],
     resets: ResetViews,
     line: Retained<NSBox>,
     open: Retained<NSButton>,
@@ -424,19 +420,10 @@ fn fill_color(tone: Option<Tone>, dark: bool) -> Retained<NSColor> {
     rgba_color(c)
 }
 
-/// The Fable strip's colour, the Overview's (`overview::fable_color`), for
+/// The Fable meter's fill, the Overview's (`overview::fable_color`), for
 /// the view's appearance.
 fn fable_color(dark: bool) -> Retained<NSColor> {
     srgb(crate::ui::overview::fable_color(dark))
-}
-
-/// A view that clips its subviews to its frame. Views stopped clipping by
-/// default with the macOS 14 SDK, so it's asked for (the property is there
-/// from macOS 10.9).
-fn clip_view(mtm: MainThreadMarker) -> Retained<NSView> {
-    let v = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, 0.0, 1.0, 1.0));
-    v.setClipsToBounds(true);
-    v
 }
 
 /// The theme's dim colour, opaque: the pace marker on a neutral (Codex)
@@ -584,25 +571,20 @@ impl MenuHeader {
                 label: label(mtm, &NSFont::systemFontOfSize_weight(11.0, regular), &secondary),
                 track: bar(mtm, 3.0, &NSColor::quaternaryLabelColor()),
                 fill: bar(mtm, 3.0, &fill_color(Some(Tone::Ok), true)),
-                fable: clip_view(mtm),
-                fable_strip: bar(mtm, 3.0, &fable_color(true)),
                 tick: bar(mtm, 1.0, &primary),
                 reset: label(mtm, &small, &secondary),
             };
             m.label.setAlignment(NSTextAlignment::Right);
-            m.fable.addSubview(&m.fable_strip);
             for v in [&*m.value, &*m.label, &*m.reset] {
                 view.addSubview(v);
             }
-            // Bottom to top: the track, the fill, the Fable strip over it, and
-            // the pace marker over both.
+            // Bottom to top: the track, the fill, and the pace marker over both.
             view.addSubview(&m.track);
             view.addSubview(&m.fill);
-            view.addSubview(&m.fable);
             view.addSubview(&m.tick);
             m
         };
-        let meters = [meter(), meter()];
+        let meters = [meter(), meter(), meter()];
 
         // The Resets block, in the second meter's place.
         let chip_text = NSFont::monospacedDigitSystemFontOfSize_weight(11.0, medium);
@@ -739,7 +721,6 @@ impl MenuHeader {
                 for v in [&**m.value, &**m.label, &**m.reset, &**m.track, &**m.fill, &**m.tick] {
                     v.setHidden(true);
                 }
-                m.fable.setHidden(true);
                 continue;
             };
             let y = METERS_Y + i as f64 * (METER_H + METER_GAP);
@@ -751,21 +732,8 @@ impl MenuHeader {
             // A sliver of fill under 1 % still reads as "some", as the device's does.
             let fill_w = if data.frac > 0.0 { (bar_w * data.frac).max(6.0) } else { 0.0 };
             m.fill.setFrame(rect(PAD, y + 31.0, fill_w, 6.0));
-            m.fill.setFillColor(&fill_color(data.fill, dark));
+            m.fill.setFillColor(&if data.fable { fable_color(dark) } else { fill_color(data.fill, dark) });
             m.fill.setHidden(fill_w == 0.0);
-            // Fable's share of the week, as the Overview draws it: the fill's
-            // shape cut to the strip's width (`Meter::fable_width`), so its
-            // left end is the fill's rounded end and its right end straight;
-            // where it reaches the fill's end, the fill itself.
-            match data.fable_width(bar_w, fill_w) {
-                Some(w) => {
-                    m.fable.setFrame(rect(PAD, y + 31.0, w, 6.0));
-                    m.fable_strip.setFrame(rect(0.0, 0.0, fill_w, 6.0));
-                    m.fable_strip.setFillColor(&fable_color(dark));
-                    m.fable.setHidden(false);
-                }
-                None => m.fable.setHidden(true),
-            }
             // On a neutral (Codex) bar the marker is the opaque dim colour so
             // it shows on the fill, as the device's does.
             let tick = if data.fill.is_some() { NSColor::labelColor() } else { dim_color(dark) };
@@ -787,7 +755,7 @@ impl MenuHeader {
         // they only come with its one meter (`StatusSnapshot::shown_resets`).
         debug_assert!(h.resets.is_none() || h.meters.len() == 1, "resets beside {} meters", h.meters.len());
         self.layout_resets(h.resets.as_ref(), METERS_Y + METER_H + METER_GAP, dark);
-        let n = if h.resets.is_some() { 2.0 } else { h.meters.len().min(2) as f64 };
+        let n = if h.resets.is_some() { 2.0 } else { h.meters.len().min(3) as f64 };
         let meters_end = METERS_Y + n * METER_H + (n - 1.0).max(0.0) * METER_GAP;
         let height = meters_end + FOOT_GAP;
         let foot_height = self.layout_footer(h, 0.0, dark);

@@ -40,8 +40,8 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     d.session_reset_mins = doc["sr"] | -1;
     d.weekly_pct = doc["w"] | 0.0f;
     d.weekly_reset_mins = doc["wr"] | -1;
-    // Absent or negative: unknown, never 0 %. Clamped to what the overlay
-    // can use; fable_bar_pct() caps it at the limit.
+    // Absent or negative: unknown, never 0 %. Clamped to what the label
+    // shows; the bar stops at 100 (ui.cpp show_fable).
     const float wf = doc["wf"] | -1.0f;
     d.fable_pct = wf < 0 ? -1 : wf >= 999.0f ? 999 : (int16_t)(wf + 0.5f);
     copy_str(d.status, sizeof(d.status), doc["st"] | "unknown");
@@ -62,7 +62,7 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     // Codex (a trial): the provider, then its reset credits, each -1 when
     // absent (unknown, never 0).
     d.codex = strcmp(doc["pv"] | "", "codex") == 0;
-    if (d.codex) d.fable_pct = -1;   // Fable is Claude's: never a strip on the Codex screen
+    if (d.codex) d.fable_pct = -1;   // Fable is Claude's: never a Fable bar on the Codex screen
     d.resets_held = clamp_count(doc["rc"]);
     JsonVariant rx = doc["rx"];
     d.resets_expiry_n = -1;

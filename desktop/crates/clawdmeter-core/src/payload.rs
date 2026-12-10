@@ -28,9 +28,8 @@ pub struct Payload {
     /// Minutes until the weekly reset; -1 = unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wr: Option<i64>,
-    /// Fable's own weekly % used ([`UsageReading::fable`]), drawn inside
-    /// the weekly bar at [`crate::usage::FABLE_WEEKLY_SHARE_PCT`] of its
-    /// width. Absent when unknown or the account has no Fable limit (never 0
+    /// Fable's own weekly % used ([`UsageReading::fable`]), drawn as its
+    /// own bar. Absent when unknown or the account has no Fable limit (never 0
     /// for "no data"), and on spend-capped ("ent") payloads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wf: Option<u32>,
@@ -146,7 +145,7 @@ pub struct Payload {
     /// it got.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub th: Option<Palette>,
-    /// The Fable overlay's colour, six hex digits ([`Palette::fable`]): its
+    /// The Fable bar's colour, six hex digits ([`Palette::fable`]): its
     /// own key, so `th` stays the eleven colours older firmware accepts. The
     /// device keeps the last value it got.
     #[serde(skip_serializing_if = "Option::is_none")]

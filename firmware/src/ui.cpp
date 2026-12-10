@@ -7,6 +7,7 @@
 #include <lvgl.h>
 #include <time.h>
 #include <stdio.h>
+#include <string.h>
 #include <Arduino.h>
 #include "logo.h"
 #include "clawd_still.h"
@@ -279,66 +280,6 @@ static void place_pace_tick(lv_obj_t* tick, float elapsed_pct) {
     lv_obj_clear_flag(tick, LV_OBJ_FLAG_HIDDEN);
 }
 
-// ---- Fable overlay (payload `wf`, fable.h). A violet strip from the left
-// end of the bar that shows the week (the second card, or the first for an
-// account with no 5-hour limit), FABLE_WEEKLY_SHARE_PCT % of the bar wide at
-// Fable's full limit, drawn over the weekly fill and under the pace line.
-// Its left end follows the bar's rounded end and its right end is straight,
-// cut where Fable's share ends; it stops at the end of the weekly fill and
-// there takes the fill's rounded corner. LVGL radii are uniform, so the
-// shape is a rounded strip as wide as the fill inside a square container as
-// wide as the overlay: a container clips its children to its rectangle with
-// no extra buffer (clip_corner would render through ARGB layers on every
-// redraw, which the C6's internal-RAM LVGL pool can do without). The
-// straight end meets the fill directly. Its colour is the theme's (`fc`).
-// Hidden without `wf`, at 0 %, on spend-capped accounts (no weekly bar) and
-// on a mono panel, where it would print as the fill's ink.
-struct FableOverlay { lv_obj_t* clip; lv_obj_t* strip; };
-static FableOverlay fable_session = {};
-static FableOverlay fable_weekly  = {};
-
-static lv_obj_t* make_plain(lv_obj_t* parent, int h) {
-    lv_obj_t* o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, 0, h);
-    lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
-    return o;
-}
-
-static FableOverlay make_fable_overlay(lv_obj_t* bar) {
-    const int h = L.bar_h - 2 * lv_obj_get_style_border_width(bar, LV_PART_MAIN);
-    FableOverlay f;
-    f.clip = make_plain(bar, h);
-    f.strip = make_plain(f.clip, h);
-    lv_obj_set_style_bg_opa(f.strip, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(f.strip, lv_obj_get_style_radius(bar, LV_PART_INDICATOR), 0);
-    lv_obj_add_flag(f.clip, LV_OBJ_FLAG_HIDDEN);
-    return f;
-}
-
-// `value`: the bar's value (its weekly %), whose fill the overlay stays in.
-static void place_fable(const FableOverlay& f, int fable_pct, int value) {
-    const int bar_w = lv_obj_get_width(lv_obj_get_parent(f.clip));
-    const int fill_w = fable_fill_w(bar_w, value);
-    // A fill narrower than its two rounded ends is drawn by lv_bar clipped
-    // to the track's corners (or not at all at 1 px), which the strip can't
-    // follow: no overlay until the fill is that wide. A device-only limit;
-    // the app's strip follows any fill.
-    const int radius = lv_obj_get_style_radius(f.strip, LV_PART_MAIN);
-    const bool hide = board_caps().mono_panel || fill_w < 2 * radius;
-    const int w = hide ? 0 : fable_overlay_w(fable_pct, value, bar_w, fill_w);
-    if (w < 1) {
-        lv_obj_add_flag(f.clip, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_set_width(f.clip, w);
-    lv_obj_set_width(f.strip, fill_w);
-    lv_obj_set_style_bg_color(f.strip, lv_color_hex(theme_fable_hex()), 0);   // `fc`
-    lv_obj_clear_flag(f.clip, LV_OBJ_FLAG_HIDDEN);
-}
-
-static void hide_fable(const FableOverlay& f) { lv_obj_add_flag(f.clip, LV_OBJ_FLAG_HIDDEN); }
-
 // `none`: what a missing reset time means (-1 in the payload): the session
 // window hasn't started, the weekly one is unknown.
 static void format_reset_time(int mins, char* buf, size_t len, const char* none) {
@@ -473,6 +414,83 @@ static lv_obj_t* make_usage_panel(lv_obj_t* parent, const LayoutRect& r, const c
     lv_obj_set_pos(*out_reset, 0, L.reset_y);
 
     return panel;
+}
+
+// ---- Fable's bar (payload `wf`, fable.h): its own bar under the week's, in
+// the card that shows the week (the second, or the first for an account with
+// no 5-hour limit). The two share the room of one bar (fable_split), and
+// "Fable 40%" sits at the right end of the reset line, both in the theme's
+// Fable colour (`fc`). Hidden without `wf` (unknown, or no Fable limit), on
+// spend-capped accounts and on Codex ones (Fable is Claude's); the week's bar
+// then takes its full height back.
+struct FableBar {
+    lv_obj_t* week;    // the week's bar and its pace line, which it shrinks
+    lv_obj_t* tick;
+    lv_obj_t* reset;   // the reset line it shares
+    lv_obj_t* bar;
+    lv_obj_t* label;
+    int width;         // the bars' width
+};
+static FableBar fable_session = {};
+static FableBar fable_weekly  = {};
+
+static FableBar make_fable_bar(lv_obj_t* week, lv_obj_t* tick, lv_obj_t* reset, const LayoutRect& card) {
+    const FableSplit split = fable_split(L.bar_y, L.bar_h);
+    const int width = card.w - 2 * L.pad_x;
+    lv_obj_t* panel = lv_obj_get_parent(week);
+    FableBar fable_bar = { week, tick, reset, make_bar(panel, 0, split.fable_y, width, split.fable_height),
+                           lv_label_create(panel), width };
+    lv_obj_set_style_text_font(fable_bar.label, L.reset_font, 0);
+    lv_obj_align(fable_bar.label, LV_ALIGN_TOP_RIGHT, 0, L.reset_y);
+    lv_obj_add_flag(fable_bar.bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fable_bar.label, LV_OBJ_FLAG_HIDDEN);
+    return fable_bar;
+}
+
+// The week's bar at `height`, its pace line inside any outline.
+static void set_week_bar_height(const FableBar& fable_bar, int height) {
+    lv_obj_set_height(fable_bar.week, height);
+    lv_obj_set_height(fable_bar.tick, height - 2 * lv_obj_get_style_border_width(fable_bar.week, LV_PART_MAIN));
+}
+
+static void hide_fable(const FableBar& fable_bar) {
+    set_week_bar_height(fable_bar, L.bar_h);
+    lv_obj_add_flag(fable_bar.bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(fable_bar.label, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Call after the reset line's text is set: the label keeps clear of it,
+// dropping "Fable " and then itself where the line is too full. A mono
+// panel shows the label alone: make_bar's 2 px outline would fill both
+// halves of a split bar with ink.
+static void show_fable(const FableBar& fable_bar, int fable_pct) {
+    if (fable_pct < 0) {
+        hide_fable(fable_bar);
+        return;
+    }
+    const lv_color_t color = lv_color_hex(theme_fable_hex());
+    if (board_caps().mono_panel) {
+        set_week_bar_height(fable_bar, L.bar_h);
+        lv_obj_add_flag(fable_bar.bar, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        set_week_bar_height(fable_bar, fable_split(L.bar_y, L.bar_h).week_height);
+        lv_bar_set_value(fable_bar.bar, fable_pct > 100 ? 100 : fable_pct, LV_ANIM_ON);
+        lv_obj_set_style_bg_color(fable_bar.bar, color, LV_PART_INDICATOR);
+        lv_obj_clear_flag(fable_bar.bar, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    char text[16];
+    snprintf(text, sizeof(text), "Fable %d%%", fable_pct);
+    const int room = fable_bar.width - layout_text_width(L.reset_font, lv_label_get_text(fable_bar.reset))
+                     - layout_text_width(L.reset_font, " ");
+    const char* shown = layout_text_width(L.reset_font, text) <= room ? text : strchr(text, ' ') + 1;
+    if (layout_text_width(L.reset_font, shown) > room) {
+        lv_obj_add_flag(fable_bar.label, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_label_set_text(fable_bar.label, shown);
+    lv_obj_set_style_text_color(fable_bar.label, color, 0);
+    lv_obj_clear_flag(fable_bar.label, LV_OBJ_FLAG_HIDDEN);
 }
 
 // Pairing hint — shown when disconnected so the screen isn't empty and the
@@ -669,11 +687,10 @@ static void init_usage_screen(lv_obj_t* scr) {
     // Recolor enabled so enterprise period box can color pace and reset separately
     lv_label_set_recolor(lbl_weekly_reset, true);
 
-    // The Fable overlay first, so the pace line draws over it.
-    fable_session = make_fable_overlay(bar_session);
-    fable_weekly  = make_fable_overlay(bar_weekly);
     tick_session = make_pace_tick(bar_session);
     tick_weekly  = make_pace_tick(bar_weekly);
+    fable_session = make_fable_bar(bar_session, tick_session, lbl_session_reset, L.card[0]);
+    fable_weekly  = make_fable_bar(bar_weekly, tick_weekly, lbl_weekly_reset, L.card[1]);
 
     build_resets_card();
 
@@ -880,18 +897,21 @@ static void draw_resets_card(const UsageData* d) {
     }
 }
 
-// The Pro/Max bars' fill colours, pace markers and Fable overlay. A Codex
+// The Pro/Max bars' fill colours, pace markers and Fable's bar. A Codex
 // account's bars are white (TH_TEXT), marking numbers from the GPT side,
-// with the pace marker in TH_DIM so it shows on the fill, and never the
-// Fable overlay (Fable is Claude's).
+// with the pace marker in TH_DIM so it shows on the fill, and never Fable's
+// bar (Fable is Claude's). Fable's bar sets the week's bar height, so it goes
+// before the pace markers, which keep clear of that bar's rounded ends.
 static void apply_bar_colors(const UsageData* data) {
     const bool mono = board_caps().mono_panel;
     const ThemeColor tick = data->codex && !mono ? TH_DIM : TH_TEXT;
+    const bool fable = !data->codex && !data->enterprise;
+    show_fable(fable_session, fable && data->weekly_only ? data->fable_pct : -1);
+    show_fable(fable_weekly, fable && !data->weekly_only ? data->fable_pct : -1);
+    lv_obj_update_layout(bar_weekly);
     lv_obj_set_style_bg_color(tick_session, theme_color(tick), 0);
     lv_obj_set_style_bg_color(tick_weekly, theme_color(tick), 0);
     if (data->codex) {
-        hide_fable(fable_session);
-        hide_fable(fable_weekly);
         lv_obj_set_style_bg_color(bar_session, theme_color(TH_TEXT), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(bar_weekly, theme_color(TH_TEXT), LV_PART_INDICATOR);
         const int first_window = data->weekly_only ? PACE_WEEK_MINS : PACE_SESSION_MINS;
@@ -906,8 +926,6 @@ static void apply_bar_colors(const UsageData* data) {
         lv_obj_set_style_bg_color(bar_session, pct_color(data->session_pct), LV_PART_INDICATOR);
         place_pace_tick(tick_session, -1.0f);
         place_pace_tick(tick_weekly, -1.0f);
-        hide_fable(fable_session);
-        hide_fable(fable_weekly);
         return;
     }
     if (data->weekly_only) {
@@ -916,12 +934,8 @@ static void apply_bar_colors(const UsageData* data) {
             bar_color(data->session_pct, data->session_reset_mins, PACE_WEEK_MINS), LV_PART_INDICATOR);
         place_pace_tick(tick_session, pace_elapsed_pct(data->session_reset_mins, PACE_WEEK_MINS));
         place_pace_tick(tick_weekly, -1.0f);
-        place_fable(fable_session, data->fable_pct, (int)(data->session_pct + 0.5f));
-        hide_fable(fable_weekly);
         return;
     }
-    hide_fable(fable_session);
-    place_fable(fable_weekly, data->fable_pct, (int)(data->weekly_pct + 0.5f));
     lv_obj_set_style_bg_color(bar_session,
         bar_color(data->session_pct, data->session_reset_mins, PACE_SESSION_MINS), LV_PART_INDICATOR);
     place_pace_tick(tick_session, pace_elapsed_pct(data->session_reset_mins, PACE_SESSION_MINS));
